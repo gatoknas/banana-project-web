@@ -39,7 +39,7 @@
           />
           <button
             type="button"
-            class="hidden sm:inline-flex retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm cursor-pointer"
+            class="retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm cursor-pointer"
             @click="handleLogout"
           >
             Salir
@@ -92,72 +92,45 @@
       <aside
         v-if="isMenuOpen"
         id="right-navigation-drawer"
-        class="fixed top-0 right-0 h-full w-72 sm:w-80 bg-crimson border-l-6 border-golden-title shadow-retro z-50 flex flex-col justify-between"
+        class="fixed top-0 right-0 h-full w-72 sm:w-80 bg-crimson border-l-6 border-golden-title shadow-retro z-50 flex flex-col"
         aria-label="Menú principal de navegación"
       >
         <!-- Drawer Header -->
-        <div>
-          <div class="flex items-center justify-between px-5 py-4 border-b-4 border-black bg-black/20">
-            <div class="flex items-center gap-2.5">
-              <img src="/ayurami-logo.png" alt="Ayurami" class="h-8 object-contain" />
-              <span class="text-lg font-black text-golden-title uppercase tracking-wider">
-                Navegación
-              </span>
-            </div>
-            <button
-              type="button"
-              class="retro-btn-yellow p-1.5 rounded-xl border-2 font-black shadow-retro-sm cursor-pointer"
-              title="Cerrar menú"
-              @click="closeMenu"
-            >
-              <svg class="w-4 h-4 text-crimson" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.75" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <!-- Ordered Navigation Links: Panel, Ventas, Compras, Productos, Proveedores, Usuarios -->
-          <nav class="p-4 flex flex-col gap-2.5">
-            <button
-              v-for="item in navItems"
-              :key="item.id"
-              type="button"
-              :class="activeTab === item.id ? 'retro-nav-link-active w-full text-left flex items-center justify-between' : 'retro-nav-link w-full text-left flex items-center justify-between border-2 border-transparent hover:border-black'"
-              :aria-current="activeTab === item.id ? 'page' : undefined"
-              @click="selectTab(item.id)"
-            >
-              <span>{{ item.label }}</span>
-              <span
-                v-if="activeTab === item.id"
-                class="text-xs font-black uppercase bg-crimson text-golden-title px-2 py-0.5 rounded-md border border-black"
-              >
-                Activo
-              </span>
-            </button>
-          </nav>
-        </div>
-
-        <!-- Drawer Footer: User Summary & Logout -->
-        <div class="p-4 border-t-4 border-black bg-black/25 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <img
-              :src="session.user.avatar"
-              alt="Avatar"
-              class="h-10 w-10 rounded-full border-2 border-black bg-cream p-0.5 shrink-0"
-            />
-            <div class="flex flex-col truncate">
-              <span class="font-black text-cream text-sm truncate">{{ session.user.name }}</span>
-              <span class="text-xs text-goldenrod font-bold truncate">{{ session.user.role }}</span>
-            </div>
-          </div>
+        <div class="flex items-center justify-between px-5 py-4 border-b-4 border-black bg-black/20">
+          <span class="text-xl font-black text-golden-title uppercase tracking-wider">
+            Navegación
+          </span>
           <button
             type="button"
-            class="retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm shrink-0 cursor-pointer"
-            @click="handleLogout"
+            class="retro-btn-yellow p-1.5 rounded-xl border-2 font-black shadow-retro-sm cursor-pointer"
+            title="Cerrar menú"
+            @click="closeMenu"
           >
-            Salir
+            <svg class="w-4 h-4 text-crimson" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.75" d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
+
+        <!-- Ordered Navigation Links: Panel, Ventas, Compras, Productos, Proveedores, Usuarios -->
+        <nav class="p-4 flex flex-col gap-2.5 overflow-y-auto">
+          <button
+            v-for="item in navItems"
+            :key="item.id"
+            type="button"
+            :class="activeTab === item.id ? 'retro-nav-link-active w-full text-left flex items-center justify-between' : 'retro-nav-link w-full text-left flex items-center justify-between border-2 border-transparent hover:border-black'"
+            :aria-current="activeTab === item.id ? 'page' : undefined"
+            @click="selectTab(item.id)"
+          >
+            <span>{{ item.label }}</span>
+            <span
+              v-if="activeTab === item.id"
+              class="text-xs font-black uppercase bg-crimson text-golden-title px-2 py-0.5 rounded-md border border-black"
+            >
+              Activo
+            </span>
+          </button>
+        </nav>
       </aside>
     </transition>
 
