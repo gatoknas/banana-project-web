@@ -2,77 +2,164 @@
   <div class="min-h-screen bg-emerald font-outfit text-cream flex flex-col">
     <!-- Navbar -->
     <header class="border-b-6 border-golden-title bg-crimson px-4 py-3 sticky top-0 z-50 shadow-retro">
-      <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-        <!-- Logo and App Title -->
-        <div class="flex items-center gap-3">
-          <img src="/ayurami-logo.png" alt="Ayurami Logo" class="h-10 md:h-12 object-contain" />
-          <span class="text-xl md:text-2xl font-black text-golden-title tracking-wider uppercase drop-shadow">
+      <div class="max-w-7xl mx-auto grid grid-cols-3 items-center gap-2">
+        <!-- Left: Brand Logo -->
+        <div class="flex items-center justify-start">
+          <button
+            type="button"
+            class="flex items-center gap-2 focus:outline-none group"
+            title="Ir al Panel Ejecutivo"
+            @click="selectTab('home')"
+          >
+            <img
+              src="/ayurami-logo.png"
+              alt="Ayurami Logo"
+              class="h-10 md:h-12 object-contain transition-transform duration-150 group-hover:scale-105"
+            />
+          </button>
+        </div>
+
+        <!-- Center: Main Title -->
+        <div class="flex items-center justify-center text-center">
+          <span class="text-lg sm:text-2xl md:text-3xl font-black text-golden-title tracking-wider uppercase drop-shadow">
             Administración
           </span>
         </div>
 
-        <!-- Navigation Menu in Spanish -->
-        <nav class="flex items-center gap-2 md:gap-4 flex-wrap justify-center">
-          <button
-            @click="activeTab = 'home'"
-            :class="activeTab === 'home' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'home' ? 'page' : undefined"
-          >
-            Panel
-          </button>
-          <button
-            @click="activeTab = 'products'"
-            :class="activeTab === 'products' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'products' ? 'page' : undefined"
-          >
-            Productos
-          </button>
-          <button
-            @click="activeTab = 'proveedores'"
-            :class="activeTab === 'proveedores' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'proveedores' ? 'page' : undefined"
-          >
-            Proveedores
-          </button>
-          <button
-            @click="activeTab = 'compras'"
-            :class="activeTab === 'compras' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'compras' ? 'page' : undefined"
-          >
-            Compras
-          </button>
-          <button
-            @click="activeTab = 'ventas'"
-            :class="activeTab === 'ventas' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'ventas' ? 'page' : undefined"
-          >
-            Ventas
-          </button>
-          <button
-            @click="activeTab = 'users'"
-            :class="activeTab === 'users' ? 'retro-nav-link-active' : 'retro-nav-link'"
-            :aria-current="activeTab === 'users' ? 'page' : undefined"
-          >
-            Usuarios
-          </button>
-        </nav>
-
-        <!-- User Profile & Logout -->
-        <div class="flex items-center gap-3">
-          <div class="hidden sm:flex flex-col text-right">
-            <span class="font-black text-cream text-sm">{{ session.user.name }}</span>
-            <span class="text-xs text-goldenrod font-bold">{{ session.user.role }}</span>
+        <!-- Right: User Profile, Logout & Right-Side Menu Toggle Button -->
+        <div class="flex items-center justify-end gap-2 sm:gap-3">
+          <div class="hidden md:flex flex-col text-right">
+            <span class="font-black text-cream text-sm leading-tight">{{ session.user.name }}</span>
+            <span class="text-xs text-goldenrod font-bold leading-tight">{{ session.user.role }}</span>
           </div>
-          <img :src="session.user.avatar" alt="Avatar" class="h-10 w-10 rounded-full border-2 border-black bg-cream p-0.5" />
+          <img
+            :src="session.user.avatar"
+            alt="Avatar"
+            class="hidden sm:block h-10 w-10 rounded-full border-2 border-black bg-cream p-0.5 shrink-0"
+          />
           <button
+            type="button"
+            class="hidden sm:inline-flex retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm cursor-pointer"
             @click="handleLogout"
-            class="retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm"
           >
             Salir
+          </button>
+
+          <!-- Toggle Right-Side Navigation Menu Button -->
+          <button
+            type="button"
+            class="retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm flex items-center gap-2 cursor-pointer"
+            :aria-expanded="isMenuOpen"
+            aria-controls="right-navigation-drawer"
+            title="Abrir o cerrar menú de navegación"
+            @click="toggleMenu"
+          >
+            <svg
+              v-if="!isMenuOpen"
+              class="w-5 h-5 text-crimson"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.75" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            <svg
+              v-else
+              class="w-5 h-5 text-crimson"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.75" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            <span class="hidden sm:inline">Menú</span>
           </button>
         </div>
       </div>
     </header>
+
+    <!-- Right-Side Collapsible Navigation Menu Bar -->
+    <transition name="backdrop-fade">
+      <div
+        v-if="isMenuOpen"
+        class="fixed inset-0 bg-black/60 backdrop-blur-xs z-40"
+        aria-hidden="true"
+        @click="closeMenu"
+      />
+    </transition>
+
+    <transition name="drawer-slide-right">
+      <aside
+        v-if="isMenuOpen"
+        id="right-navigation-drawer"
+        class="fixed top-0 right-0 h-full w-72 sm:w-80 bg-crimson border-l-6 border-golden-title shadow-retro z-50 flex flex-col justify-between"
+        aria-label="Menú principal de navegación"
+      >
+        <!-- Drawer Header -->
+        <div>
+          <div class="flex items-center justify-between px-5 py-4 border-b-4 border-black bg-black/20">
+            <div class="flex items-center gap-2.5">
+              <img src="/ayurami-logo.png" alt="Ayurami" class="h-8 object-contain" />
+              <span class="text-lg font-black text-golden-title uppercase tracking-wider">
+                Navegación
+              </span>
+            </div>
+            <button
+              type="button"
+              class="retro-btn-yellow p-1.5 rounded-xl border-2 font-black shadow-retro-sm cursor-pointer"
+              title="Cerrar menú"
+              @click="closeMenu"
+            >
+              <svg class="w-4 h-4 text-crimson" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.75" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Ordered Navigation Links: Panel, Ventas, Compras, Productos, Proveedores, Usuarios -->
+          <nav class="p-4 flex flex-col gap-2.5">
+            <button
+              v-for="item in navItems"
+              :key="item.id"
+              type="button"
+              :class="activeTab === item.id ? 'retro-nav-link-active w-full text-left flex items-center justify-between' : 'retro-nav-link w-full text-left flex items-center justify-between border-2 border-transparent hover:border-black'"
+              :aria-current="activeTab === item.id ? 'page' : undefined"
+              @click="selectTab(item.id)"
+            >
+              <span>{{ item.label }}</span>
+              <span
+                v-if="activeTab === item.id"
+                class="text-xs font-black uppercase bg-crimson text-golden-title px-2 py-0.5 rounded-md border border-black"
+              >
+                Activo
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Drawer Footer: User Summary & Logout -->
+        <div class="p-4 border-t-4 border-black bg-black/25 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img
+              :src="session.user.avatar"
+              alt="Avatar"
+              class="h-10 w-10 rounded-full border-2 border-black bg-cream p-0.5 shrink-0"
+            />
+            <div class="flex flex-col truncate">
+              <span class="font-black text-cream text-sm truncate">{{ session.user.name }}</span>
+              <span class="text-xs text-goldenrod font-bold truncate">{{ session.user.role }}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="retro-btn-yellow py-1.5 px-3 text-sm border-2 font-black shadow-retro-sm shrink-0 cursor-pointer"
+            @click="handleLogout"
+          >
+            Salir
+          </button>
+        </div>
+      </aside>
+    </transition>
 
     <!-- Main Content Area -->
     <main class="flex-grow max-w-7xl w-full mx-auto p-4 md:p-6">
@@ -231,7 +318,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted, watch } from 'vue';
 import type { Session, DashboardStats } from '../types';
 import ProductsView from './ProductsView.vue';
 import UsersView from './UsersView.vue';
@@ -259,7 +346,39 @@ const emit = defineEmits<{
   (e: 'logout'): void;
 }>();
 
-const activeTab = ref<'home' | 'products' | 'proveedores' | 'compras' | 'ventas' | 'users'>('home');
+type TabId = 'home' | 'ventas' | 'compras' | 'products' | 'proveedores' | 'users';
+
+const activeTab = ref<TabId>('home');
+const isMenuOpen = ref<boolean>(false);
+
+const navItems: Array<{ id: TabId; label: string }> = [
+  { id: 'home', label: 'Panel' },
+  { id: 'ventas', label: 'Ventas' },
+  { id: 'compras', label: 'Compras' },
+  { id: 'products', label: 'Productos' },
+  { id: 'proveedores', label: 'Proveedores' },
+  { id: 'users', label: 'Usuarios' }
+];
+
+const toggleMenu = () => {
+  isMenuOpen.value = !isMenuOpen.value;
+};
+
+const closeMenu = () => {
+  isMenuOpen.value = false;
+};
+
+const selectTab = (tab: TabId) => {
+  activeTab.value = tab;
+  closeMenu();
+};
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && isMenuOpen.value) {
+    closeMenu();
+  }
+};
+
 const selectedPeriod = ref<string>('30d');
 const loading = ref<boolean>(false);
 const errorMessage = ref<string>('');
@@ -313,10 +432,16 @@ watch(selectedPeriod, () => {
 });
 
 onMounted(() => {
+  window.addEventListener('keydown', handleKeydown);
   loadDashboardStats();
 });
 
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
+});
+
 const handleLogout = () => {
+  closeMenu();
   emit('logout');
 };
 </script>
@@ -331,5 +456,25 @@ const handleLogout = () => {
 .fade-leave-to {
   opacity: 0;
   transform: translateY(10px);
+}
+
+.backdrop-fade-enter-active,
+.backdrop-fade-leave-active {
+  transition: opacity 0.25s ease;
+}
+
+.backdrop-fade-enter-from,
+.backdrop-fade-leave-to {
+  opacity: 0;
+}
+
+.drawer-slide-right-enter-active,
+.drawer-slide-right-leave-active {
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.drawer-slide-right-enter-from,
+.drawer-slide-right-leave-to {
+  transform: translateX(100%);
 }
 </style>
