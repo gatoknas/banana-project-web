@@ -3,9 +3,26 @@
     <!-- Top Header & Period Selector -->
     <div>
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b-2 border-black/30 pb-3">
-        <div class="flex items-center justify-between sm:justify-start gap-4">
+        <div class="flex items-center justify-between sm:justify-start gap-4 flex-wrap">
           <div>
-            <span class="text-xs tracking-wider font-black text-goldenrod uppercase">Recaudación • Recibos Electrónicos</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs tracking-wider font-black text-goldenrod uppercase">
+                Recaudación • Recibos Electrónicos
+              </span>
+              <span
+                v-if="backgroundSyncing || syncing"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/40 border border-goldenrod/60 text-[10px] font-bold text-goldenrod"
+              >
+                <span class="inline-block w-2 h-2 rounded-full bg-goldenrod animate-ping" />
+                Sincronizando Drive...
+              </span>
+              <span
+                v-else-if="lastSyncedLabel"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/30 border border-black/40 text-[10px] font-bold text-cream/80"
+              >
+                ✓ {{ lastSyncedLabel }}
+              </span>
+            </div>
             <h3 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-cream mt-0.5 flex items-center gap-3">
               <span>Ingresos Totales</span>
             </h3>
@@ -13,34 +30,60 @@
 
           <!-- Quick Sync Button in Header -->
           <button
-            @click="syncReceipts"
+            type="button"
             :disabled="syncing || loading"
-            class="retro-btn-yellow py-1.5 px-3 text-xs flex items-center gap-1.5 border-2 shadow-none hover:shadow-retro-sm shrink-0"
-            title="Sincronizar recibos bancarios desde Google Drive / Sheets"
+            class="retro-btn-yellow py-1.5 px-3 text-xs flex items-center gap-1.5 border-2 shadow-none hover:shadow-retro-sm shrink-0 cursor-pointer"
+            title="Forzar sincronización inmediata de recibos bancarios desde Google Sheets"
+            @click="syncReceipts"
           >
-            <span :class="{ 'animate-spin': syncing }">🔄</span>
+            <span :class="{ 'animate-spin': syncing || backgroundSyncing }">🔄</span>
             <span class="hidden sm:inline">{{ syncing ? 'Sincronizando...' : 'Sincronizar Drive' }}</span>
             <span class="sm:hidden">{{ syncing ? '...' : 'Sync' }}</span>
           </button>
         </div>
 
         <!-- Period Selector Tabs -->
-        <div class="flex flex-wrap items-center gap-1 bg-black/40 p-1 rounded-2xl border-2 border-black/60 shrink-0 self-start lg:self-auto overflow-x-auto max-w-full">
-          <button
-            v-for="period in periodOptions"
-            :key="period.value"
-            @click="selectPeriod(period.value)"
-            :class="[
-              'px-2.5 py-1.5 text-xs font-black rounded-xl transition-all duration-150 whitespace-nowrap',
-              activePeriod === period.value
-                ? 'bg-golden-title text-crimson shadow-retro-sm border-2 border-black scale-105'
-                : 'text-cream/80 hover:text-cream hover:bg-white/10'
-            ]"
-            :disabled="loading"
+        <div class="flex flex-col items-start lg:items-end gap-1.5 shrink-0 max-w-full">
+          <div class="flex flex-wrap items-center gap-1 bg-black/40 p-1 rounded-2xl border-2 border-black/60 overflow-x-auto max-w-full">
+            <button
+              v-for="period in periodOptions"
+              :key="period.value"
+              type="button"
+              :class="[
+                'px-2.5 py-1.5 text-xs font-black rounded-xl transition-all duration-150 whitespace-nowrap cursor-pointer',
+                activePeriod === period.value
+                  ? 'bg-golden-title text-crimson shadow-retro-sm border-2 border-black scale-105'
+                  : 'text-cream/80 hover:text-cream hover:bg-white/10'
+              ]"
+              :disabled="loading"
+              @click="selectPeriod(period.value)"
+            >
+              {{ period.label }}
+            </button>
+          </div>
+
+          <span
+            v-if="autoFallbackNotice"
+            class="text-[11px] font-bold text-goldenrod bg-black/35 px-2.5 py-0.5 rounded-lg border border-black/40"
           >
-            {{ period.label }}
-          </button>
+            {{ autoFallbackNotice }}
+          </span>
         </div>
+      </div>
+
+      <!-- Inline Error Banner (never swallow API errors silently as $0) -->
+      <div
+        v-if="errorMessage"
+        class="mt-4 p-3 bg-black/40 border-2 border-goldenrod rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-cream"
+      >
+        <span>⚠️ {{ errorMessage }}</span>
+        <button
+          type="button"
+          class="retro-btn-yellow py-1 px-3 text-xs border-2 cursor-pointer"
+          @click="refresh"
+        >
+          Reintentar
+        </button>
       </div>
 
       <!-- Main Content Grid: Figures (Left) + Pie Chart (Right) -->
@@ -101,9 +144,10 @@
           <!-- Actions: Drill Down Button -->
           <div class="pt-2 flex flex-wrap items-center gap-3">
             <button
-              @click="openDetailsModal"
-              class="text-xs font-black text-goldenrod hover:text-cream flex items-center gap-1.5 transition-colors duration-150 underline decoration-goldenrod decoration-2 underline-offset-4"
+              type="button"
+              class="text-xs font-black text-goldenrod hover:text-cream flex items-center gap-1.5 transition-colors duration-150 underline decoration-goldenrod decoration-2 underline-offset-4 cursor-pointer"
               :disabled="loading"
+              @click="openDetailsModal"
             >
               <span>🔍 Ver Desglose de Recibos Bancarios</span>
             </button>
@@ -166,8 +210,9 @@
             </h2>
           </div>
           <button
+            type="button"
+            class="w-9 h-9 rounded-full bg-crimson text-cream border-2 border-black font-black flex items-center justify-center hover:scale-105 active:scale-95 shadow-retro-sm cursor-pointer"
             @click="showDetailModal = false"
-            class="w-9 h-9 rounded-full bg-crimson text-cream border-2 border-black font-black flex items-center justify-center hover:scale-105 active:scale-95 shadow-retro-sm"
           >
             ✕
           </button>
@@ -189,46 +234,48 @@
             No se encontraron recibos en el período seleccionado.
           </div>
 
-          <div
-            v-else
-            v-for="receipt in receipts"
-            :key="receipt.id"
-            class="bg-cream/80 border-2 border-black rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-retro-sm hover:translate-x-0.5 transition-all"
-          >
-            <div class="flex items-center gap-3">
-              <!-- Bank / Method Icon Badge -->
-              <div class="w-10 h-10 rounded-xl bg-emerald text-cream border-2 border-black font-black flex items-center justify-center text-sm shrink-0 shadow-retro-sm">
-                {{ (receipt.bank || 'Banco').slice(0, 2).toUpperCase() }}
-              </div>
-              <div>
-                <div class="font-black text-crimson text-sm leading-snug">
-                  {{ receipt.payer || 'Pagador no identificado' }}
+          <template v-else>
+            <div
+              v-for="receipt in receipts"
+              :key="receipt.id"
+              class="bg-cream/80 border-2 border-black rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-retro-sm hover:translate-x-0.5 transition-all"
+            >
+              <div class="flex items-center gap-3">
+                <!-- Bank / Method Icon Badge -->
+                <div class="w-10 h-10 rounded-xl bg-emerald text-cream border-2 border-black font-black flex items-center justify-center text-sm shrink-0 shadow-retro-sm">
+                  {{ (receipt.bank || 'Banco').slice(0, 2).toUpperCase() }}
                 </div>
-                <div class="text-xs text-crimson/70 font-bold flex flex-wrap items-center gap-2">
-                  <span>{{ receipt.paymentMethod || receipt.bank || 'Transferencia' }}</span>
-                  <span v-if="receipt.reference" class="text-black/50">• Ref: {{ receipt.reference }}</span>
-                  <span v-if="receipt.transactionDate" class="text-emerald font-black">• {{ formatDate(receipt.transactionDate) }}</span>
+                <div>
+                  <div class="font-black text-crimson text-sm leading-snug">
+                    {{ receipt.payer || 'Pagador no identificado' }}
+                  </div>
+                  <div class="text-xs text-crimson/70 font-bold flex flex-wrap items-center gap-2">
+                    <span>{{ receipt.paymentMethod || receipt.bank || 'Transferencia' }}</span>
+                    <span v-if="receipt.reference" class="text-black/50">• Ref: {{ receipt.reference }}</span>
+                    <span v-if="receipt.transactionDate" class="text-emerald font-black">• {{ formatDate(receipt.transactionDate) }}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Amount -->
-            <div class="text-right shrink-0">
-              <div class="text-lg font-black text-emerald">
-                {{ formatCOP(receipt.amount || 0) }}
-              </div>
-              <div class="text-[10px] font-bold text-crimson/60 uppercase">
-                {{ receipt.status }}
+              <!-- Amount -->
+              <div class="text-right shrink-0">
+                <div class="text-lg font-black text-emerald">
+                  {{ formatCOP(receipt.amount || 0) }}
+                </div>
+                <div class="text-[10px] font-bold text-crimson/60 uppercase">
+                  {{ receipt.status }}
+                </div>
               </div>
             </div>
-          </div>
+          </template>
         </div>
 
         <!-- Modal Footer -->
         <div class="border-t-4 border-black pt-3 flex justify-end">
           <button
+            type="button"
+            class="retro-btn-crimson py-2 px-6 text-xs uppercase cursor-pointer"
             @click="showDetailModal = false"
-            class="retro-btn-crimson py-2 px-6 text-xs uppercase"
           >
             Cerrar
           </button>
@@ -239,7 +286,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, defineExpose } from 'vue';
 import type { EChartsOption } from 'echarts';
 import type { EChartsCallbackDataParams } from './dashboard/echarts-types';
 import type { RevenueSummary, RevenuePeriod, EmailReceipt } from '../types';
@@ -251,11 +298,21 @@ const activePeriod = ref<RevenuePeriod>('today');
 const summary = ref<RevenueSummary | null>(null);
 const loading = ref(false);
 const syncing = ref(false);
+const backgroundSyncing = ref(false);
+const lastSyncedAt = ref<string | null>(null);
 const syncMessage = ref<string | null>(null);
+const errorMessage = ref<string | null>(null);
+const autoFallbackNotice = ref<string | null>(null);
+const hasEvaluatedInitialFallback = ref(false);
 
 const showDetailModal = ref(false);
 const receipts = ref<EmailReceipt[]>([]);
 const loadingReceipts = ref(false);
+
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let pollAttempts = 0;
+const MAX_POLL_ATTEMPTS = 24; // up to ~60s at 2.5s intervals
 
 const periodOptions: { label: string; value: RevenuePeriod }[] = [
   { label: 'Hoy (6am-7pm)', value: 'today' },
@@ -267,8 +324,23 @@ const periodOptions: { label: string; value: RevenuePeriod }[] = [
 ];
 
 const activePeriodLabel = computed(() => {
-  const found = periodOptions.find(p => p.value === activePeriod.value);
+  const found = periodOptions.find((p) => p.value === activePeriod.value);
   return found ? found.label : activePeriod.value;
+});
+
+const lastSyncedLabel = computed(() => {
+  if (!lastSyncedAt.value) {
+    return '';
+  }
+  try {
+    const dt = new Date(lastSyncedAt.value);
+    if (Number.isNaN(dt.getTime())) {
+      return '';
+    }
+    return `Sincronizado ${dt.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}`;
+  } catch {
+    return '';
+  }
 });
 
 const chartSectionTitle = computed(() => {
@@ -290,7 +362,23 @@ const chartSectionTitle = computed(() => {
   }
 });
 
-// Helper to format ISO date to YYYY-MM-DD
+function showSyncToast(msg: string) {
+  syncMessage.value = msg;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+  }
+  toastTimer = setTimeout(() => {
+    syncMessage.value = null;
+  }, 4000);
+}
+
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
 function toDateStr(d: Date): string {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -298,7 +386,6 @@ function toDateStr(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-// Calculate Date Range and aggregation interval based on active period
 function getDateRangeAndInterval(period: RevenuePeriod): { from: string; to: string; interval: string } {
   const now = new Date();
   const toStr = toDateStr(now);
@@ -362,33 +449,112 @@ function formatTimelineMonth(monthStr: string): string {
   return monthStr;
 }
 
-// Fetch revenue summary
-async function fetchSummary() {
+function scheduleBackgroundSyncPoll() {
+  clearPollTimer();
+  if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+    backgroundSyncing.value = false;
+    return;
+  }
+
+  pollTimer = setTimeout(async () => {
+    pollAttempts += 1;
+    try {
+      const { from, to, interval } = getDateRangeAndInterval(activePeriod.value);
+      const data = await emailReceiptsApi.getRevenueSummary(from, to, interval, false);
+      summary.value = data;
+      if (data.lastSyncedAt) {
+        lastSyncedAt.value = data.lastSyncedAt;
+      }
+
+      if (data.syncInProgress) {
+        backgroundSyncing.value = true;
+        scheduleBackgroundSyncPoll();
+      } else {
+        backgroundSyncing.value = false;
+        pollAttempts = 0;
+      }
+    } catch {
+      backgroundSyncing.value = false;
+    }
+  }, 2500);
+}
+
+interface FetchSummaryOptions {
+  autoSync?: boolean;
+  isInitialLoad?: boolean;
+}
+
+async function fetchSummary(options: FetchSummaryOptions = {}) {
+  const { autoSync = false, isInitialLoad = false } = options;
   loading.value = true;
+  errorMessage.value = null;
+
   try {
     const { from, to, interval } = getDateRangeAndInterval(activePeriod.value);
-    const data = await emailReceiptsApi.getRevenueSummary(from, to, interval);
+    const data = await emailReceiptsApi.getRevenueSummary(from, to, interval, autoSync);
     summary.value = data;
-  } catch (err) {
-    summary.value = null;
+    if (data.lastSyncedAt) {
+      lastSyncedAt.value = data.lastSyncedAt;
+    }
+
+    if (data.syncInProgress) {
+      backgroundSyncing.value = true;
+      pollAttempts = 0;
+      scheduleBackgroundSyncPoll();
+    } else {
+      backgroundSyncing.value = false;
+    }
+
+    // Smart initial fallback: if 'today' has $0 on initial entry, switch once to '7d' so existing DB data is visible immediately
+    if (
+      isInitialLoad &&
+      !hasEvaluatedInitialFallback.value &&
+      activePeriod.value === 'today'
+    ) {
+      hasEvaluatedInitialFallback.value = true;
+      if (data.totalRevenue === 0 && data.transactionCount === 0) {
+        activePeriod.value = '7d';
+        autoFallbackNotice.value = 'Sin recibos hoy • Mostrando últimos 7 días';
+        const fallbackRange = getDateRangeAndInterval('7d');
+        const fallbackData = await emailReceiptsApi.getRevenueSummary(
+          fallbackRange.from,
+          fallbackRange.to,
+          fallbackRange.interval,
+          false
+        );
+        summary.value = fallbackData;
+        if (fallbackData.lastSyncedAt) {
+          lastSyncedAt.value = fallbackData.lastSyncedAt;
+        }
+      }
+    }
+  } catch (err: unknown) {
+    errorMessage.value = (err as Error).message || 'No se pudieron cargar los ingresos.';
   } finally {
     loading.value = false;
   }
 }
 
-// Normalized chart data for Pie/Donut
+function refresh() {
+  return fetchSummary({ autoSync: true, isInitialLoad: false });
+}
+
+defineExpose({
+  refresh
+});
+
 const chartData = computed(() => {
   if (!summary.value || !summary.value.timeline || summary.value.timeline.length === 0) {
     return [];
   }
 
-  const hasRevenue = summary.value.timeline.some(t => t.amount > 0);
+  const hasRevenue = summary.value.timeline.some((t) => t.amount > 0);
   if (!hasRevenue) {
     return [];
   }
 
   return summary.value.timeline
-    .filter(t => t.amount > 0)
+    .filter((t) => t.amount > 0)
     .map((item, idx) => {
       let displayName = item.date;
       if (activePeriod.value === 'today') {
@@ -415,7 +581,6 @@ const chartData = computed(() => {
     });
 });
 
-// ECharts Pie / Donut Option
 const chartOption = computed<EChartsOption>(() => {
   const data = chartData.value;
   const total = summary.value?.totalRevenue ?? 0;
@@ -502,36 +667,30 @@ const chartOption = computed<EChartsOption>(() => {
   };
 });
 
-// Change active period
 function selectPeriod(period: RevenuePeriod) {
+  hasEvaluatedInitialFallback.value = true;
+  autoFallbackNotice.value = null;
   if (activePeriod.value === period) return;
   activePeriod.value = period;
-  fetchSummary();
+  fetchSummary({ autoSync: false, isInitialLoad: false });
 }
 
-// Sync receipts action from Google Drive
 async function syncReceipts() {
   syncing.value = true;
+  errorMessage.value = null;
   try {
-    const { from, to } = getDateRangeAndInterval(activePeriod.value);
-    const res = await emailReceiptsApi.syncEmailReceipts(from, to);
+    // Perform a full unsynced sheet import so receipts from prior days are never skipped
+    const res = await emailReceiptsApi.syncEmailReceipts();
     const imported = res.result?.imported ?? 0;
-    syncMessage.value = `¡Sincronizado! ${imported} nuevos recibos.`;
-    setTimeout(() => {
-      syncMessage.value = null;
-    }, 4000);
-    await fetchSummary();
-  } catch (err) {
-    syncMessage.value = 'Error al sincronizar buzón.';
-    setTimeout(() => {
-      syncMessage.value = null;
-    }, 4000);
+    showSyncToast(`¡Sincronizado! ${imported} nuevos recibos.`);
+    await fetchSummary({ autoSync: false, isInitialLoad: false });
+  } catch (err: unknown) {
+    showSyncToast((err as Error).message || 'Error al sincronizar buzón.');
   } finally {
     syncing.value = false;
   }
 }
 
-// Open Drill-Down Modal
 async function openDetailsModal() {
   showDetailModal.value = true;
   loadingReceipts.value = true;
@@ -539,7 +698,7 @@ async function openDetailsModal() {
     const { from, to } = getDateRangeAndInterval(activePeriod.value);
     const list = await emailReceiptsApi.getEmailReceipts(from, to);
     receipts.value = list;
-  } catch (err) {
+  } catch {
     receipts.value = [];
   } finally {
     loadingReceipts.value = false;
@@ -574,6 +733,15 @@ watch(showDetailModal, (open) => {
 });
 
 onMounted(() => {
-  fetchSummary();
+  fetchSummary({ autoSync: true, isInitialLoad: true });
+});
+
+onUnmounted(() => {
+  clearPollTimer();
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  window.removeEventListener('keydown', onKeydown);
 });
 </script>

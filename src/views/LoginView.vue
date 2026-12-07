@@ -83,41 +83,25 @@
 
 <script setup lang="ts">
 import { ref, defineEmits } from 'vue';
-import type { Session, User } from '../types';
-import { api } from '../services/api';
+import type { Session } from '../types';
+import { api, saveStoredSession } from '../services/api';
+import { parseJwt, buildUserFromClaims } from '../utils/jwt';
 
 const emit = defineEmits<{
   (e: 'login-success', session: Session): void;
- }>();
+}>();
 
 const email = ref('');
 const password = ref('');
 const isLoading = ref(false);
 const errorMessage = ref('');
 
-// Custom JWT payload decoder
-function parseJwt(token: string) {
-  try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch (e) {
-    return null;
-  }
-}
-
 const handleLogin = async () => {
   isLoading.value = true;
   errorMessage.value = '';
 
   try {
-    const response = await api.post<{ token: string }>('/login', {
+    const response = await api.post<{ token: string; refreshToken?: string }>('/login', {
       username: email.value,
       password: password.value
     });
@@ -128,30 +112,14 @@ const handleLogin = async () => {
       throw new Error('El token recibido del servidor no es válido.');
     }
 
-    // Map backend role to frontend display role
-    const backendRole = claims.role;
-    let displayRole = 'Cliente';
-    if (backendRole === 'ayurami-admin') {
-      displayRole = 'Administrador';
-    } else if (backendRole === 'ayurami-salesperson') {
-      displayRole = 'Vendedor';
-    }
-
-    const authenticatedUser: User = {
-      id: String(claims.id),
-      name: claims.username === 'admin' ? 'Administrador Ayurami' : claims.username,
-      email: claims.username.includes('@') ? claims.username : `${claims.username}@ayurami.com`,
-      username: claims.username,
-      role: displayRole,
-      status: 'Activo',
-      avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${claims.username}`
-    };
-
     const session: Session = {
       token,
-      user: authenticatedUser
+      refreshToken: response.refreshToken,
+      user: buildUserFromClaims(claims)
     };
 
+    // Persist session before notifying parent so child onMounted hooks always read a valid token
+    saveStoredSession(session);
     emit('login-success', session);
   } catch (err: unknown) {
     console.error('Error logging in:', err);

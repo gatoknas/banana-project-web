@@ -169,7 +169,7 @@
                 class="retro-btn-yellow p-2 rounded-xl border-2 font-bold shadow-retro-sm flex items-center justify-center cursor-pointer"
                 title="Recargar datos del dashboard"
                 :disabled="loading"
-                @click="loadDashboardStats"
+                @click="reloadAllDashboardData"
               >
                 <svg
                   class="w-4 h-4 text-crimson"
@@ -185,7 +185,7 @@
           </div>
 
           <!-- Hero: the revenue / "today" moment is the loudest element -->
-          <RevenueCard class="col-span-full" />
+          <RevenueCard ref="revenueCardRef" class="col-span-full" />
 
           <!-- Error Alert if API Fails -->
           <div
@@ -205,7 +205,7 @@
           <KPICardsRow
             :kpis="stats?.kpis"
             :loading="loading"
-            @navigate="activeTab = $event as any"
+            @navigate="selectTab($event as TabId)"
           />
 
           <!-- ROW 2: Revenue Trend (2/3) + Payment Method Distribution (1/3) -->
@@ -249,7 +249,7 @@
               <InventoryAlertsChart
                 :alerts="stats?.inventoryAlerts || []"
                 :loading="loading"
-                @navigate="activeTab = $event as any"
+                @navigate="selectTab($event as TabId)"
               />
             </div>
           </div>
@@ -356,6 +356,7 @@ const selectedPeriod = ref<string>('30d');
 const loading = ref<boolean>(false);
 const errorMessage = ref<string>('');
 const stats = ref<DashboardStats | null>(null);
+const revenueCardRef = ref<{ refresh: () => Promise<void> } | null>(null);
 
 const periodButtons = [
   { label: '7 Días', value: '7d' },
@@ -392,6 +393,13 @@ const loadDashboardStats = async () => {
   } finally {
     loading.value = false;
   }
+};
+
+const reloadAllDashboardData = async () => {
+  await Promise.all([
+    loadDashboardStats(),
+    revenueCardRef.value ? revenueCardRef.value.refresh() : Promise.resolve()
+  ]);
 };
 
 const changePeriod = (val: string) => {
