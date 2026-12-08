@@ -1,7 +1,12 @@
 import type { Session, RevenueSummary, EmailReceipt } from '../types';
+import { logger, generateTraceId } from '../utils/logger';
+import { isTokenExpired, parseJwt, buildUserFromClaims } from '../utils/jwt';
+
+export const SESSION_STORAGE_KEY = 'ayurami_session';
+export const SESSION_EXPIRED_EVENT = 'ayurami:session-expired';
+export const SESSION_UPDATED_EVENT = 'ayurami:session-updated';
 
 const getBaseUrl = (): string => {
-  // An explicit URL (e.g. remote API) always wins and bypasses the dev proxy.
   const configured = process.env.VUE_APP_API_URL;
   if (configured) {
     return configured.endsWith('/') ? configured.slice(0, -1) : configured;
@@ -9,148 +14,276 @@ const getBaseUrl = (): string => {
 
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
-    // Local dev: stay same-origin so vue.config.js devServer.proxy forwards to the Go API.
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return '';
     }
-    // Deployed web app domain targeting the production Go API
     return 'https://api.ayurami.com';
   }
 
-  // No env variable and no window context: assume same-origin.
   return '';
 };
 
 const BASE_URL = getBaseUrl();
 
-// Helper to get authorization token from localStorage
-function getAuthHeader(): Record<string, string> {
-  const saved = localStorage.getItem('ayurami_session');
-  if (saved) {
-    try {
-      const session: Session = JSON.parse(saved);
-      if (session && session.token) {
-        return { 'Authorization': `Bearer ${session.token}` };
-      }
-    } catch (e) {
-      // Session parsing error, ignore
-    }
+// In-memory cache kept strictly in sync with localStorage to prevent read-before-write races
+let memorySession: Session | null = null;
+let refreshInFlight: Promise<Session | null> | null = null;
+
+export function loadStoredSession(): Session | null {
+  if (memorySession) {
+    return memorySession;
   }
-  return {};
+  if (typeof localStorage === 'undefined') {
+    return null;
+  }
+  const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!saved) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(saved) as Session;
+    if (parsed && parsed.token && parsed.user) {
+      memorySession = parsed;
+      return parsed;
+    }
+  } catch {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+  return null;
 }
 
-// Handle fetch response and parse potential errors
-async function handleResponse<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    const text = await response.text();
-    let errorMessage = `HTTP Error ${response.status}`;
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed && parsed.message) {
-        errorMessage = parsed.message;
-      }
-    } catch {
-      if (text) {
-        errorMessage = text;
-      }
-    }
-    throw new Error(errorMessage);
+export function saveStoredSession(session: Session): void {
+  memorySession = session;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   }
-  
-  const contentType = response.headers.get('content-type');
-  if (contentType && contentType.includes('application/json')) {
-    return response.json() as Promise<T>;
-  }
-  
-  return {} as Promise<T>;
 }
 
-import { logger, generateTraceId } from '../utils/logger';
+export function clearStoredSession(): void {
+  memorySession = null;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+}
 
-export const api = {
-  async get<T>(path: string): Promise<T> {
-    const traceId = generateTraceId();
-    try {
-      const response = await fetch(`${BASE_URL}${path}`, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'X-Trace-ID': traceId,
-          ...getAuthHeader()
-        }
-      });
-      return await handleResponse<T>(response);
-    } catch (err) {
-      logger.error('api_request_failed', `GET ${path} failed`, err, { path, method: 'GET' }, traceId);
-      throw err;
+function notifySessionUpdated(session: Session): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<Session>(SESSION_UPDATED_EVENT, { detail: session }));
+  }
+}
+
+function notifySessionExpired(): void {
+  clearStoredSession();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  }
+}
+
+/**
+ * Rotates an expired access token using the stored 7-day refreshToken.
+ * Uses a single-flight lock so concurrent requests share a single refresh call.
+ */
+export async function refreshAccessToken(): Promise<Session | null> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = (async (): Promise<Session | null> => {
+    const current = loadStoredSession();
+    if (!current || !current.refreshToken || isTokenExpired(current.refreshToken, 10)) {
+      notifySessionExpired();
+      return null;
     }
-  },
 
-  async post<T>(path: string, body: unknown): Promise<T> {
     const traceId = generateTraceId();
     try {
-      const response = await fetch(`${BASE_URL}${path}`, {
+      const response = await fetch(`${BASE_URL}/refresh`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-Trace-ID': traceId,
-          ...getAuthHeader()
+          'X-Trace-ID': traceId
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ refreshToken: current.refreshToken })
       });
-      return await handleResponse<T>(response);
-    } catch (err) {
-      logger.error('api_request_failed', `POST ${path} failed`, err, { path, method: 'POST' }, traceId);
-      throw err;
-    }
-  },
 
-  async put<T>(path: string, body: unknown): Promise<T> {
-    const traceId = generateTraceId();
-    try {
-      const response = await fetch(`${BASE_URL}${path}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'X-Trace-ID': traceId,
-          ...getAuthHeader()
-        },
-        body: JSON.stringify(body)
+      if (!response.ok) {
+        notifySessionExpired();
+        return null;
+      }
+
+      const data = (await response.json()) as { token?: string; refreshToken?: string };
+      if (!data.token) {
+        notifySessionExpired();
+        return null;
+      }
+
+      const claims = parseJwt(data.token);
+      const updatedSession: Session = {
+        token: data.token,
+        refreshToken: data.refreshToken || current.refreshToken,
+        user: claims ? buildUserFromClaims(claims) : current.user
+      };
+
+      saveStoredSession(updatedSession);
+      notifySessionUpdated(updatedSession);
+      logger.info('auth_token_refreshed', 'JWT access token refreshed automatically');
+      return updatedSession;
+    } catch (err) {
+      logger.warn('auth_token_refresh_failed', 'Automatic JWT refresh failed', {
+        reason: err instanceof Error ? err.message : String(err)
       });
-      return await handleResponse<T>(response);
-    } catch (err) {
-      logger.error('api_request_failed', `PUT ${path} failed`, err, { path, method: 'PUT' }, traceId);
-      throw err;
+      notifySessionExpired();
+      return null;
+    } finally {
+      refreshInFlight = null;
     }
-  },
+  })();
 
-  async delete<T>(path: string): Promise<T> {
-    const traceId = generateTraceId();
-    try {
-      const response = await fetch(`${BASE_URL}${path}`, {
-        method: 'DELETE',
-        headers: {
-          'Accept': 'application/json',
-          'X-Trace-ID': traceId,
-          ...getAuthHeader()
+  return refreshInFlight;
+}
+
+/**
+ * Validates any persisted session at app startup, rotating the access token
+ * transparently before protected dashboard components mount.
+ */
+export async function ensureValidSession(): Promise<Session | null> {
+  const current = loadStoredSession();
+  if (!current) {
+    return null;
+  }
+  if (!isTokenExpired(current.token, 30)) {
+    return current;
+  }
+  return refreshAccessToken();
+}
+
+function getAuthHeader(): Record<string, string> {
+  const current = loadStoredSession();
+  if (current && current.token) {
+    return { Authorization: `Bearer ${current.token}` };
+  }
+  return {};
+}
+
+async function parseErrorResponse(response: Response): Promise<string> {
+  const text = await response.text();
+  let errorMessage = `HTTP Error ${response.status}`;
+  try {
+    const parsed = JSON.parse(text) as { message?: string };
+    if (parsed && parsed.message) {
+      errorMessage = parsed.message;
+    }
+  } catch {
+    if (text) {
+      errorMessage = text.trim();
+    }
+  }
+  return errorMessage;
+}
+
+async function parseSuccessResponse<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get('content-type');
+  if (contentType && contentType.includes('application/json')) {
+    return (await response.json()) as T;
+  }
+  return {} as T;
+}
+
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+async function executeRequest<T>(
+  method: HttpMethod,
+  path: string,
+  body?: unknown,
+  allowAuthRetry = true
+): Promise<T> {
+  const isAuthEndpoint = path === '/login' || path === '/refresh';
+
+  if (!isAuthEndpoint && allowAuthRetry) {
+    const current = loadStoredSession();
+    if (current && isTokenExpired(current.token, 15)) {
+      await refreshAccessToken();
+    }
+  }
+
+  const traceId = generateTraceId();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Trace-ID': traceId,
+    ...(!isAuthEndpoint ? getAuthHeader() : {})
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  try {
+    const response = await fetch(`${BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+
+    if (response.status === 401 && !isAuthEndpoint) {
+      if (allowAuthRetry) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+          return executeRequest<T>(method, path, body, false);
         }
-      });
-      return await handleResponse<T>(response);
-    } catch (err) {
-      logger.error('api_request_failed', `DELETE ${path} failed`, err, { path, method: 'DELETE' }, traceId);
-      throw err;
+      } else {
+        notifySessionExpired();
+      }
+      throw new Error('Tu sesión expiró. Por favor inicia sesión nuevamente.');
     }
+
+    if (!response.ok) {
+      const errorMessage = await parseErrorResponse(response);
+      throw new Error(errorMessage);
+    }
+
+    return await parseSuccessResponse<T>(response);
+  } catch (err) {
+    logger.error('api_request_failed', `${method} ${path} failed`, err, { path, method }, traceId);
+    throw err;
+  }
+}
+
+export const api = {
+  get<T>(path: string): Promise<T> {
+    return executeRequest<T>('GET', path);
+  },
+
+  post<T>(path: string, body: unknown): Promise<T> {
+    return executeRequest<T>('POST', path, body);
+  },
+
+  put<T>(path: string, body: unknown): Promise<T> {
+    return executeRequest<T>('PUT', path, body);
+  },
+
+  delete<T>(path: string): Promise<T> {
+    return executeRequest<T>('DELETE', path);
   }
 };
 
+export interface SyncEmailReceiptsResponse {
+  status: string;
+  message: string;
+  result: {
+    fetched: number;
+    imported: number;
+    skipped: number;
+    errors: number;
+  };
+}
+
 export const emailReceiptsApi = {
-  getRevenueSummary(from?: string, to?: string, interval?: string): Promise<RevenueSummary> {
+  getRevenueSummary(from?: string, to?: string, interval?: string, autoSync = false): Promise<RevenueSummary> {
     const params = new URLSearchParams();
     if (from) params.append('from', from);
     if (to) params.append('to', to);
     if (interval) params.append('interval', interval);
+    if (autoSync) params.append('auto_sync', 'true');
     const query = params.toString() ? `?${params.toString()}` : '';
     return api.get<RevenueSummary>(`/api/v1/email-receipts/summary${query}`);
   },
@@ -163,8 +296,10 @@ export const emailReceiptsApi = {
     return api.get<EmailReceipt[]>(`/api/v1/email-receipts${query}`);
   },
 
-  syncEmailReceipts(from: string, to: string): Promise<{ status: string; message: string; result: { fetched: number; imported: number; skipped: number; errors: number } }> {
-    return api.post<{ status: string; message: string; result: { fetched: number; imported: number; skipped: number; errors: number } }>('/api/v1/email-receipts/sync', { from, to });
+  syncEmailReceipts(from?: string, to?: string): Promise<SyncEmailReceiptsResponse> {
+    const payload: Record<string, string> = {};
+    if (from) payload.from = from;
+    if (to) payload.to = to;
+    return api.post<SyncEmailReceiptsResponse>('/api/v1/email-receipts/sync', payload);
   }
 };
-

@@ -1,6 +1,16 @@
 <template>
   <div class="min-h-screen bg-emerald text-cream selection:bg-goldenrod selection:text-crimson antialiased">
-    <transition name="page-fade" mode="out-in">
+    <div
+      v-if="initializing"
+      class="min-h-screen flex flex-col items-center justify-center gap-3 font-outfit"
+    >
+      <div class="w-10 h-10 rounded-full border-4 border-golden-title border-t-transparent animate-spin" />
+      <span class="text-sm font-black uppercase tracking-wider text-cream/90">
+        Verificando sesión...
+      </span>
+    </div>
+
+    <transition v-else name="page-fade" mode="out-in">
       <LoginView
         v-if="!session"
         @login-success="handleLoginSuccess"
@@ -15,33 +25,57 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import type { Session } from './types';
 import LoginView from './views/LoginView.vue';
 import DashboardView from './views/DashboardView.vue';
+import {
+  ensureValidSession,
+  saveStoredSession,
+  clearStoredSession,
+  SESSION_EXPIRED_EVENT,
+  SESSION_UPDATED_EVENT
+} from './services/api';
 
 const session = ref<Session | null>(null);
+const initializing = ref<boolean>(true);
 
-// Restore session from localStorage if available
-onMounted(() => {
-  const savedSession = localStorage.getItem('ayurami_session');
-  if (savedSession) {
-    try {
-      session.value = JSON.parse(savedSession);
-    } catch (e) {
-      localStorage.removeItem('ayurami_session');
-    }
+const onSessionExpired = () => {
+  session.value = null;
+};
+
+const onSessionUpdated = (event: Event) => {
+  const custom = event as CustomEvent<Session>;
+  if (custom.detail) {
+    session.value = custom.detail;
+  }
+};
+
+onMounted(async () => {
+  window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  window.addEventListener(SESSION_UPDATED_EVENT, onSessionUpdated);
+
+  try {
+    session.value = await ensureValidSession();
+  } finally {
+    initializing.value = false;
   }
 });
 
+onUnmounted(() => {
+  window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  window.removeEventListener(SESSION_UPDATED_EVENT, onSessionUpdated);
+});
+
 const handleLoginSuccess = (newSession: Session) => {
+  // Always persist storage before mutating reactive state
+  saveStoredSession(newSession);
   session.value = newSession;
-  localStorage.setItem('ayurami_session', JSON.stringify(newSession));
 };
 
 const handleLogout = () => {
+  clearStoredSession();
   session.value = null;
-  localStorage.removeItem('ayurami_session');
 };
 </script>
 

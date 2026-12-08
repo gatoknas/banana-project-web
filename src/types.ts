@@ -84,8 +84,17 @@ export interface User {
   avatar?: string;
 }
 
+export interface JwtClaims {
+  id: number | string;
+  username: string;
+  role: string;
+  token_type?: string;
+  exp?: number;
+}
+
 export interface Session {
   token: string;
+  refreshToken?: string;
   user: User;
 }
 
@@ -128,6 +137,8 @@ export interface RevenueSummary {
   growthPercentage: number;
   currency: string;
   timeline: DailyRevenueBucket[];
+  lastSyncedAt?: string;
+  syncInProgress?: boolean;
 }
 
 export interface EmailReceipt {
