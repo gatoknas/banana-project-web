@@ -39,7 +39,7 @@
     </transition>
 
     <!-- KPI Metrics Summary Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="retro-panel-yellow p-4 flex flex-col justify-between">
         <span class="text-xs font-black uppercase text-crimson/70 tracking-wider">Órdenes / Facturas</span>
         <div class="text-3xl font-black text-crimson mt-1">{{ purchases.length }}</div>
@@ -50,6 +50,12 @@
         <span class="text-xs font-black uppercase text-crimson/70 tracking-wider">Inversión Total</span>
         <div class="text-3xl font-black text-crimson mt-1">{{ formatCOP(totalInvestment) }}</div>
         <span class="text-xs font-bold text-black/60 mt-1">Gasto total acumulado</span>
+      </div>
+
+      <div class="retro-panel-cream p-4 flex flex-col justify-between">
+        <span class="text-xs font-black uppercase text-crimson/70 tracking-wider">Total IVA Pagado</span>
+        <div class="text-3xl font-black text-emerald mt-1">{{ formatCOP(totalTaxPaid) }}</div>
+        <span class="text-xs font-bold text-black/60 mt-1">IVA registrado en compras</span>
       </div>
 
       <div class="retro-panel-guayaba p-4 flex flex-col justify-between">
@@ -129,6 +135,7 @@
               <th class="py-3 px-4">Factura / ID</th>
               <th class="py-3 px-4">Proveedor</th>
               <th class="py-3 px-4">Fecha</th>
+              <th class="py-3 px-4 text-right">IVA</th>
               <th class="py-3 px-4 text-right">Total Factura</th>
               <th class="py-3 px-4 text-center">Acciones</th>
             </tr>
@@ -147,6 +154,12 @@
               </td>
               <td class="py-3.5 px-4 text-black/80 font-semibold whitespace-nowrap">
                 {{ formatDate(purchase.purchaseDate) }}
+              </td>
+              <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                <span v-if="(purchase.taxAmount || 0) > 0" class="font-extrabold text-emerald">
+                  {{ formatCOP(purchase.taxAmount || 0) }}
+                </span>
+                <span v-else class="text-black/40 text-xs">—</span>
               </td>
               <td class="py-3.5 px-4 text-right font-black text-crimson text-base whitespace-nowrap">
                 {{ formatCOP(purchase.totalAmount) }}
@@ -246,6 +259,7 @@
                   <th class="py-2.5 px-3 text-right">Factor Conv.</th>
                   <th class="py-2.5 px-3 text-right">Stock Base</th>
                   <th class="py-2.5 px-3 text-right">Costo Unit.</th>
+                  <th class="py-2.5 px-3 text-right">IVA</th>
                   <th class="py-2.5 px-3 text-right">Subtotal</th>
                 </tr>
               </thead>
@@ -263,6 +277,12 @@
                   <td class="py-2.5 px-3 text-right text-black/70">× {{ item.conversionFactor }}</td>
                   <td class="py-2.5 px-3 text-right font-black text-emerald">{{ item.baseQuantity }}</td>
                   <td class="py-2.5 px-3 text-right">{{ formatCOP(item.unitCost) }}</td>
+                  <td class="py-2.5 px-3 text-right text-emerald">
+                    <span v-if="(item.taxRate || 0) > 0 || (item.taxAmount || 0) > 0">
+                      {{ (item.taxRate || 0) > 0 ? `${item.taxRate}%` : formatCOP(item.taxAmount || 0) }}
+                    </span>
+                    <span v-else class="text-black/40">—</span>
+                  </td>
                   <td class="py-2.5 px-3 text-right font-black text-crimson">{{ formatCOP(item.subtotal) }}</td>
                 </tr>
               </tbody>
@@ -270,8 +290,14 @@
           </div>
 
           <!-- Total Footer -->
-          <div class="flex justify-between items-center bg-cream/90 border-2 border-black rounded-xl p-4">
-            <span class="text-sm font-black uppercase text-crimson">Total Factura / Inversión:</span>
+          <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-cream/90 border-2 border-black rounded-xl p-4">
+            <div>
+              <div class="text-sm font-black uppercase text-crimson">Total Factura / Inversión:</div>
+              <div class="text-xs font-bold text-emerald mt-0.5">
+                IVA registrado: {{ formatCOP(selectedPurchase.taxAmount || 0) }}
+                ({{ selectedPurchase.taxIncluded === false ? '+ IVA adicional' : 'IVA incluido' }})
+              </div>
+            </div>
             <span class="text-3xl font-black text-crimson">{{ formatCOP(selectedPurchase.totalAmount) }}</span>
           </div>
         </div>
@@ -353,6 +379,33 @@
                     class="retro-input !bg-cream/95 text-sm"
                     required
                   />
+                </div>
+
+                <div class="sm:col-span-2">
+                  <label for="p-tax-amount" class="block text-golden-title font-extrabold text-xs mb-1 uppercase">
+                    IVA Total de la Compra (COP)
+                  </label>
+                  <input
+                    id="p-tax-amount"
+                    :value="computedFormTax"
+                    @input="onHeaderTaxInput($event)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="0"
+                    class="retro-input !bg-cream/95 text-sm"
+                  />
+                </div>
+
+                <div class="flex items-end pb-1">
+                  <label class="flex items-center gap-2 text-cream font-extrabold text-xs cursor-pointer select-none">
+                    <input
+                      v-model="formModel.taxIncluded"
+                      type="checkbox"
+                      class="w-4 h-4 accent-yellow-400"
+                    />
+                    <span>Precios ya incluyen IVA</span>
+                  </label>
                 </div>
 
                 <div class="sm:col-span-3">
@@ -462,11 +515,11 @@
                       </div>
                     </div>
 
-                    <!-- Conversion Factor & Live Subtotal calculation row -->
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center pt-2 border-t border-black/10 text-xs">
+                    <!-- Conversion Factor, IVA % & Live Subtotal calculation row -->
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center pt-2 border-t border-black/10 text-xs">
                       <div>
                         <label class="block text-xs font-bold text-black/70 mb-0.5">
-                          Factor Conv. (Unidades base por empaque):
+                          Factor Conv.:
                         </label>
                         <input
                           v-model.number="item.conversionFactor"
@@ -474,21 +527,36 @@
                           step="0.0001"
                           min="0.0001"
                           placeholder="1.0"
-                          class="retro-input !py-1 !px-2 text-xs !bg-white w-28"
+                          class="retro-input !py-1 !px-2 text-xs !bg-white w-24"
                           required
                         />
                       </div>
 
+                      <div>
+                        <label class="block text-xs font-bold text-black/70 mb-0.5">
+                          IVA Línea (%):
+                        </label>
+                        <select
+                          v-model.number="item.taxRate"
+                          @change="item.taxAmount = 0"
+                          class="retro-input !py-1 !px-2 text-xs !bg-white w-24"
+                        >
+                          <option :value="0">0%</option>
+                          <option :value="5">5%</option>
+                          <option :value="19">19%</option>
+                        </select>
+                      </div>
+
                       <div class="bg-emerald/10 border border-emerald/40 rounded p-1.5 text-xs text-emerald font-black">
-                        ⚡ Aporta: {{ (item.quantityPurchased * item.conversionFactor).toFixed(2) }} unidades base
+                        ⚡ Aporta: {{ (item.quantityPurchased * item.conversionFactor).toFixed(2) }} und base
                         <span v-if="item.conversionFactor > 0" class="block font-semibold text-black/70">
                           Costo base: {{ formatCOP(item.unitCost / item.conversionFactor) }} c/u
                         </span>
                       </div>
 
                       <div class="text-right">
-                        <span class="text-black/60 font-extrabold mr-2 uppercase">Subtotal:</span>
-                        <span class="text-base font-black text-crimson">
+                        <span class="text-black/60 font-extrabold mr-1 uppercase">Subtotal:</span>
+                        <span class="text-base font-black text-crimson block">
                           {{ formatCOP(item.quantityPurchased * item.unitCost) }}
                         </span>
                       </div>
@@ -507,6 +575,9 @@
                   </div>
                 </div>
                 <div class="text-right">
+                  <div class="text-xs font-extrabold text-black/70">
+                    IVA: {{ formatCOP(computedFormTax) }} ({{ formModel.taxIncluded === false ? '+ adicional' : 'incluido' }})
+                  </div>
                   <span class="text-xs font-black uppercase text-crimson mr-2">Total Compra:</span>
                   <span class="text-3xl font-black text-crimson">{{ formatCOP(computedFormTotal) }}</span>
                 </div>
@@ -586,6 +657,8 @@ const initialFormState = (): PurchaseRequest => ({
   supplierId: 0,
   invoiceNumber: '',
   purchaseDate: getTodayDateString(),
+  taxAmount: 0,
+  taxIncluded: true,
   notes: '',
   items: [
     {
@@ -593,7 +666,9 @@ const initialFormState = (): PurchaseRequest => ({
       purchaseUnitId: 1,
       quantityPurchased: 1,
       conversionFactor: 1.0,
-      unitCost: 0
+      unitCost: 0,
+      taxRate: 0,
+      taxAmount: 0
     }
   ]
 });
@@ -643,16 +718,49 @@ const totalInvestment = computed(() => {
   return purchases.value.reduce((sum, p) => sum + (p.totalAmount || 0), 0);
 });
 
+const totalTaxPaid = computed(() => {
+  return purchases.value.reduce((sum, p) => sum + (p.taxAmount || 0), 0);
+});
+
 const uniqueSuppliersCount = computed(() => {
   const ids = new Set(purchases.value.map(p => p.supplierId));
   return ids.size;
 });
 
+const computeLineTax = (item: PurchaseItemRequest, taxIncluded: boolean): number => {
+  const sub = (item.quantityPurchased || 0) * (item.unitCost || 0);
+  if ((item.taxRate || 0) > 0) {
+    const rate = item.taxRate || 0;
+    const raw = taxIncluded ? sub - sub / (1 + rate / 100) : sub * (rate / 100);
+    return Math.round(raw * 100) / 100;
+  }
+  return item.taxAmount || 0;
+};
+
+const computedFormTax = computed(() => {
+  const taxIncluded = formModel.value.taxIncluded !== false;
+  const lineTaxSum = formModel.value.items.reduce((sum, item) => sum + computeLineTax(item, taxIncluded), 0);
+  if (lineTaxSum > 0) {
+    return Math.round(lineTaxSum * 100) / 100;
+  }
+  return formModel.value.taxAmount || 0;
+});
+
 const computedFormTotal = computed(() => {
-  return formModel.value.items.reduce((sum, item) => {
+  const linesSum = formModel.value.items.reduce((sum, item) => {
     return sum + ((item.quantityPurchased || 0) * (item.unitCost || 0));
   }, 0);
+  return formModel.value.taxIncluded === false ? linesSum + computedFormTax.value : linesSum;
 });
+
+const onHeaderTaxInput = (event: Event) => {
+  const val = Math.max(0, Number((event.target as HTMLInputElement).value) || 0);
+  formModel.value.taxAmount = val;
+  formModel.value.items.forEach(it => {
+    it.taxRate = 0;
+    it.taxAmount = 0;
+  });
+};
 
 const totalItemsBaseStock = computed(() => {
   return formModel.value.items.reduce((sum, item) => {
@@ -705,6 +813,8 @@ const openEditModal = async (purchaseId: number) => {
       supplierId: p.supplierId,
       invoiceNumber: p.invoiceNumber || '',
       purchaseDate: purchaseDateStr,
+      taxAmount: p.taxAmount || 0,
+      taxIncluded: p.taxIncluded !== false,
       notes: p.notes || '',
       items: p.details && p.details.length > 0
         ? p.details.map(d => ({
@@ -712,7 +822,9 @@ const openEditModal = async (purchaseId: number) => {
             purchaseUnitId: d.purchaseUnitId || (unitsOfMeasure.value.length > 0 ? unitsOfMeasure.value[0].id : 1),
             quantityPurchased: d.quantityPurchased,
             conversionFactor: d.conversionFactor || 1.0,
-            unitCost: d.unitCost
+            unitCost: d.unitCost,
+            taxRate: d.taxRate || 0,
+            taxAmount: d.taxAmount || 0
           }))
         : [
             {
@@ -720,7 +832,9 @@ const openEditModal = async (purchaseId: number) => {
               purchaseUnitId: unitsOfMeasure.value.length > 0 ? unitsOfMeasure.value[0].id : 1,
               quantityPurchased: 1,
               conversionFactor: 1.0,
-              unitCost: 0
+              unitCost: 0,
+              taxRate: 0,
+              taxAmount: 0
             }
           ]
     };
@@ -753,7 +867,9 @@ const addItemRow = () => {
     purchaseUnitId: defaultUomId,
     quantityPurchased: 1,
     conversionFactor: 1.0,
-    unitCost: 0
+    unitCost: 0,
+    taxRate: 0,
+    taxAmount: 0
   });
 };
 
@@ -835,17 +951,22 @@ const savePurchase = async () => {
       ? model.purchaseDate
       : `${model.purchaseDate}T12:00:00Z`;
 
+    const taxIncluded = model.taxIncluded !== false;
     const payload: PurchaseRequest = {
       supplierId: model.supplierId,
       invoiceNumber: model.invoiceNumber.trim(),
       purchaseDate: dateFormatted,
+      taxAmount: computedFormTax.value,
+      taxIncluded,
       notes: model.notes ? model.notes.trim() : '',
       items: model.items.map(it => ({
         productId: it.productId,
         purchaseUnitId: it.purchaseUnitId,
         quantityPurchased: it.quantityPurchased,
         conversionFactor: it.conversionFactor,
-        unitCost: it.unitCost
+        unitCost: it.unitCost,
+        taxRate: it.taxRate || 0,
+        taxAmount: computeLineTax(it, taxIncluded)
       }))
     };
 
