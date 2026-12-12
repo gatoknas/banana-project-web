@@ -41,6 +41,8 @@ export interface PurchaseDetail {
   conversionFactor: number;
   baseQuantity: number;
   unitCost: number;
+  taxRate?: number;
+  taxAmount?: number;
   subtotal: number;
   createdAt?: string;
 }
@@ -52,6 +54,8 @@ export interface Purchase {
   invoiceNumber: string;
   purchaseDate: string;
   totalAmount: number;
+  taxAmount?: number;
+  taxIncluded?: boolean;
   notes?: string;
   createdAt?: string;
   details?: PurchaseDetail[];
@@ -63,12 +67,16 @@ export interface PurchaseItemRequest {
   quantityPurchased: number;
   conversionFactor: number;
   unitCost: number;
+  taxRate?: number;
+  taxAmount?: number;
 }
 
 export interface PurchaseRequest {
   supplierId: number;
   invoiceNumber: string;
   purchaseDate: string;
+  taxAmount?: number;
+  taxIncluded?: boolean;
   notes?: string;
   items: PurchaseItemRequest[];
 }
