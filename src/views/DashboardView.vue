@@ -185,7 +185,7 @@
           </div>
 
           <!-- Hero: the revenue / "today" moment is the loudest element -->
-          <RevenueCard ref="revenueCardRef" class="col-span-full" />
+          <RevenueCard ref="revenueCardRef" class="col-span-full" @synced="loadDashboardStats" />
 
           <!-- Error Alert if API Fails -->
           <div

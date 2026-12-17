@@ -294,6 +294,10 @@ import { emailReceiptsApi } from '../services/api';
 import { formatCOP, RETRO_PALETTE } from '../composables/useChart';
 import EChart from './charts/EChart.vue';
 
+const emit = defineEmits<{
+  (e: 'synced'): void;
+}>();
+
 const activePeriod = ref<RevenuePeriod>('today');
 const summary = ref<RevenueSummary | null>(null);
 const loading = ref(false);
@@ -472,6 +476,7 @@ function scheduleBackgroundSyncPoll() {
       } else {
         backgroundSyncing.value = false;
         pollAttempts = 0;
+        emit('synced');
       }
     } catch {
       backgroundSyncing.value = false;
@@ -684,6 +689,7 @@ async function syncReceipts() {
     const imported = res.result?.imported ?? 0;
     showSyncToast(`¡Sincronizado! ${imported} nuevos recibos.`);
     await fetchSummary({ autoSync: false, isInitialLoad: false });
+    emit('synced');
   } catch (err: unknown) {
     showSyncToast((err as Error).message || 'Error al sincronizar buzón.');
   } finally {
