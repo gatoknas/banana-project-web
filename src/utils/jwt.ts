@@ -1,4 +1,4 @@
-import type { JwtClaims, User } from '../types';
+import type { JwtClaims, MeResponse, User } from '../types';
 
 /**
  * Decodes a JWT payload segment without external runtime dependencies.
@@ -62,5 +62,28 @@ export function buildUserFromClaims(claims: JwtClaims): User {
     role: displayRole,
     status: 'Activo',
     avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${claims.username}`
+  };
+}
+
+/**
+ * Maps the backend GET /api/v1/me response into the frontend User display model.
+ */
+export function buildUserFromMe(me: MeResponse): User {
+  let displayRole = 'Cliente';
+  if (me.role === 'ayurami-admin') {
+    displayRole = 'Administrador';
+  } else if (me.role === 'ayurami-salesperson') {
+    displayRole = 'Vendedor';
+  }
+
+  return {
+    id: String(me.id),
+    name: me.fullName || me.username,
+    email: me.email || (me.username.includes('@') ? me.username : `${me.username}@ayurami.com`),
+    username: me.username,
+    externalSub: me.externalSub || undefined,
+    role: displayRole,
+    status: me.isActive ? 'Activo' : 'Inactivo',
+    avatar: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${encodeURIComponent(me.username)}`
   };
 }

@@ -1,6 +1,12 @@
-import type { Session, RevenueSummary, EmailReceipt } from '../types';
+import type { Session, MeResponse, RevenueSummary, EmailReceipt } from '../types';
 import { logger, generateTraceId } from '../utils/logger';
-import { isTokenExpired, parseJwt, buildUserFromClaims } from '../utils/jwt';
+import { isTokenExpired, parseJwt, buildUserFromClaims, buildUserFromMe } from '../utils/jwt';
+import {
+  isOidcCallbackUrl,
+  completeOidcCallback,
+  refreshOidcToken,
+  clearOidcState
+} from './oidc';
 
 export const SESSION_STORAGE_KEY = 'ayurami_session';
 export const SESSION_EXPIRED_EVENT = 'ayurami:session-expired';
@@ -74,13 +80,22 @@ function notifySessionUpdated(session: Session): void {
 
 function notifySessionExpired(): void {
   clearStoredSession();
+  void clearOidcState();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
   }
 }
 
 /**
- * Rotates an expired access token using the stored 7-day refreshToken.
+ * Fetches the authenticated caller's resolved local profile from GET /api/v1/me.
+ */
+export async function fetchCurrentUser(): Promise<MeResponse> {
+  return executeRequest<MeResponse>('GET', '/api/v1/me', undefined, false);
+}
+
+/**
+ * Rotates an expired access token using either Authentik OIDC (when authProvider === 'oidc')
+ * or the legacy /refresh endpoint during dual-auth transition.
  * Uses a single-flight lock so concurrent requests share a single refresh call.
  */
 export async function refreshAccessToken(): Promise<Session | null> {
@@ -90,7 +105,40 @@ export async function refreshAccessToken(): Promise<Session | null> {
 
   refreshInFlight = (async (): Promise<Session | null> => {
     const current = loadStoredSession();
-    if (!current || !current.refreshToken || isTokenExpired(current.refreshToken, 10)) {
+    if (!current) {
+      notifySessionExpired();
+      return null;
+    }
+
+    if (current.authProvider === 'oidc') {
+      try {
+        const refreshed = await refreshOidcToken();
+        if (!refreshed || !refreshed.accessToken) {
+          notifySessionExpired();
+          return null;
+        }
+        const updatedSession: Session = {
+          token: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || current.refreshToken,
+          authProvider: 'oidc',
+          user: current.user
+        };
+        saveStoredSession(updatedSession);
+        notifySessionUpdated(updatedSession);
+        logger.info('oidc_token_refreshed', 'Authentik OIDC access token refreshed automatically');
+        return updatedSession;
+      } catch (err) {
+        logger.warn('oidc_token_refresh_failed', 'Automatic Authentik OIDC refresh failed', {
+          reason: err instanceof Error ? err.message : String(err)
+        });
+        notifySessionExpired();
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    }
+
+    if (!current.refreshToken || isTokenExpired(current.refreshToken, 10)) {
       notifySessionExpired();
       return null;
     }
@@ -122,6 +170,7 @@ export async function refreshAccessToken(): Promise<Session | null> {
       const updatedSession: Session = {
         token: data.token,
         refreshToken: data.refreshToken || current.refreshToken,
+        authProvider: 'legacy',
         user: claims ? buildUserFromClaims(claims) : current.user
       };
 
@@ -144,18 +193,75 @@ export async function refreshAccessToken(): Promise<Session | null> {
 }
 
 /**
- * Validates any persisted session at app startup, rotating the access token
- * transparently before protected dashboard components mount.
+ * Completes the Authentik OIDC PKCE callback, stores the bearer token, and hydrates
+ * the local Ayurami user profile and role from GET /api/v1/me.
+ */
+export async function completeOidcSession(): Promise<Session> {
+  const tokens = await completeOidcCallback();
+  const provisionalSession: Session = {
+    token: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    authProvider: 'oidc',
+    user: {
+      id: '0',
+      name: 'Usuario',
+      email: '',
+      role: 'Cliente',
+      status: 'Activo'
+    }
+  };
+  saveStoredSession(provisionalSession);
+
+  try {
+    const me = await fetchCurrentUser();
+    const hydratedSession: Session = {
+      token: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      authProvider: 'oidc',
+      user: buildUserFromMe(me)
+    };
+    saveStoredSession(hydratedSession);
+    notifySessionUpdated(hydratedSession);
+    return hydratedSession;
+  } catch (err) {
+    clearStoredSession();
+    await clearOidcState();
+    throw err;
+  }
+}
+
+/**
+ * Validates any persisted session (or completes an OIDC callback) at app startup,
+ * rotating expired access tokens and hydrating /api/v1/me before dashboard views mount.
  */
 export async function ensureValidSession(): Promise<Session | null> {
-  const current = loadStoredSession();
+  if (isOidcCallbackUrl()) {
+    return completeOidcSession();
+  }
+
+  let current = loadStoredSession();
   if (!current) {
     return null;
   }
-  if (!isTokenExpired(current.token, 30)) {
+  if (isTokenExpired(current.token, 30)) {
+    current = await refreshAccessToken();
+    if (!current) {
+      return null;
+    }
+  }
+
+  try {
+    const me = await fetchCurrentUser();
+    const hydrated: Session = {
+      ...current,
+      authProvider: me.authProvider === 'oidc' ? 'oidc' : (current.authProvider || 'legacy'),
+      user: buildUserFromMe(me)
+    };
+    saveStoredSession(hydrated);
+    return hydrated;
+  } catch {
     return current;
   }
-  return refreshAccessToken();
 }
 
 function getAuthHeader(): Record<string, string> {

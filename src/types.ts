@@ -87,9 +87,21 @@ export interface User {
   name: string;
   email: string;
   username?: string;
+  externalSub?: string;
   role: 'ayurami-admin' | 'ayurami-salesperson' | 'Administrador' | 'Vendedor' | 'Cliente' | string;
   status: 'Activo' | 'Inactivo' | string;
   avatar?: string;
+}
+
+export interface MeResponse {
+  id: number;
+  fullName: string;
+  username: string;
+  email?: string | null;
+  role: string;
+  isActive: boolean;
+  externalSub?: string | null;
+  authProvider: 'oidc' | 'legacy' | string;
 }
 
 export interface JwtClaims {
@@ -103,6 +115,7 @@ export interface JwtClaims {
 export interface Session {
   token: string;
   refreshToken?: string;
+  authProvider?: 'oidc' | 'legacy';
   user: User;
 }
 
