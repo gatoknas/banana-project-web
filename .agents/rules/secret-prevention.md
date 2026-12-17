@@ -1,19 +1,10 @@
 ---
 trigger: always_on
+description: Prevent private keys, backend secrets, and real .env files from being committed or exposed in the web bundle.
 ---
 
 # Sensitive Data & Secret Prevention (Frontend Web)
 
-## Mandate
-Never commit private API keys, backend secrets, production credentials, or unmasked `.env` files into the web application repository.
-
-## Rules & Best Practices
-
-1. **VUE_APP / Client Environment Variables**:
-   - Only non-sensitive, public configuration (like public API endpoints or feature flags) should be in `.env.development` or `.env.production`.
-   - Never embed database passwords, secret keys, or private API keys in client-side bundles.
-   - Use `.env.example` as a template with placeholder values.
-
-2. **Pre-Commit Secret Verification**:
-   - `scripts/secret_scanner.py` runs before commits to verify no private keys, `.env` secret files, or credentials are staged.
-   - If a violation is caught, unstage using `git restore --staged <file>`.
+- **Zero client-side secrets:** Never embed private API keys, backend secrets, tokens, or passwords in Vue/TypeScript code, tests, issues, or PRs. Client `VUE_APP_*` variables are public at runtime.
+- **Environment files:** Keep real `.env*` files git-ignored; commit only `.env.example` templates with placeholder values.
+- **Deterministic enforcement:** Secret scanning runs via `scripts/secret_scanner.py` in pre-commit (`lefthook`) and agent `PreToolUse` hooks/plugins. If blocked, unstage with `git restore --staged <file>` and remove the secret.
