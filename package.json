@@ -11,6 +11,7 @@
   "dependencies": {
     "core-js": "^3.8.3",
     "echarts": "^6.1.0",
+    "oidc-client-ts": "^3.5.0",
     "vue": "^3.5.35"
   },
   "devDependencies": {

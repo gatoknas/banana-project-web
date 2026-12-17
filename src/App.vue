@@ -6,13 +6,14 @@
     >
       <div class="w-10 h-10 rounded-full border-4 border-golden-title border-t-transparent animate-spin" />
       <span class="text-sm font-black uppercase tracking-wider text-cream/90">
-        Verificando sesión...
+        {{ initStatusMessage }}
       </span>
     </div>
 
     <transition v-else name="page-fade" mode="out-in">
       <LoginView
         v-if="!session"
+        :initial-error="authError"
         @login-success="handleLoginSuccess"
       />
       <DashboardView
@@ -36,9 +37,14 @@ import {
   SESSION_EXPIRED_EVENT,
   SESSION_UPDATED_EVENT
 } from './services/api';
+import { isOidcCallbackUrl, logoutOidc } from './services/oidc';
 
 const session = ref<Session | null>(null);
 const initializing = ref<boolean>(true);
+const authError = ref<string>('');
+const initStatusMessage = ref<string>(
+  isOidcCallbackUrl() ? 'Completando inicio de sesión con Authentik...' : 'Verificando sesión...'
+);
 
 const onSessionExpired = () => {
   session.value = null;
@@ -57,6 +63,11 @@ onMounted(async () => {
 
   try {
     session.value = await ensureValidSession();
+  } catch (err: unknown) {
+    authError.value = err instanceof Error
+      ? err.message
+      : 'No se pudo completar el inicio de sesión con Authentik.';
+    session.value = null;
   } finally {
     initializing.value = false;
   }
@@ -68,14 +79,19 @@ onUnmounted(() => {
 });
 
 const handleLoginSuccess = (newSession: Session) => {
+  authError.value = '';
   // Always persist storage before mutating reactive state
   saveStoredSession(newSession);
   session.value = newSession;
 };
 
-const handleLogout = () => {
+const handleLogout = async () => {
+  const wasOidc = session.value?.authProvider === 'oidc';
   clearStoredSession();
   session.value = null;
+  if (wasOidc) {
+    await logoutOidc();
+  }
 };
 </script>
 

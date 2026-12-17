@@ -24,8 +24,41 @@
         </div>
       </transition>
 
-      <!-- Form -->
-      <form @submit.prevent="handleLogin" class="space-y-5">
+      <!-- Primary Authentik OIDC PKCE Sign-In -->
+      <div v-if="oidcEnabled" class="space-y-4">
+        <button
+          type="button"
+          class="retro-btn-yellow w-full block text-xl py-4 uppercase tracking-wider"
+          :disabled="isLoading"
+          @click="handleOidcLogin"
+        >
+          <span v-if="isLoading && authFlow === 'oidc'" class="flex items-center justify-center">
+            <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-crimson" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Redirigiendo a Authentik...
+          </span>
+          <span v-else>Iniciar Sesión con Authentik</span>
+        </button>
+
+        <p class="text-center text-xs font-bold text-black/70 leading-relaxed">
+          Acceso seguro con recuperación de contraseña y autenticación en dos pasos (MFA).
+        </p>
+
+        <div v-if="legacyAllowed" class="pt-3 border-t-2 border-black/15 text-center">
+          <button
+            type="button"
+            class="text-xs font-extrabold uppercase tracking-wider text-crimson/80 hover:text-crimson underline cursor-pointer"
+            @click="showLegacyForm = !showLegacyForm"
+          >
+            {{ showLegacyForm ? 'Ocultar acceso local' : 'Usar acceso local (transición)' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Legacy Username/Password Form (Dual-Auth Transition / Local Dev Fallback) -->
+      <form v-if="!oidcEnabled || (legacyAllowed && showLegacyForm)" @submit.prevent="handleLogin" class="space-y-5" :class="{ 'mt-5 pt-5 border-t-2 border-black/15': oidcEnabled }">
         <div>
           <label for="email" class="block text-crimson font-extrabold text-lg mb-2">
             Usuario
@@ -62,7 +95,7 @@
           class="retro-btn-yellow w-full block text-xl py-4 mt-6 uppercase tracking-wider"
           :disabled="isLoading"
         >
-          <span v-if="isLoading" class="flex items-center justify-center">
+          <span v-if="isLoading && authFlow === 'legacy'" class="flex items-center justify-center">
             <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-crimson" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -82,22 +115,57 @@
 </template>
 
 <script setup lang="ts">
-import { ref, defineEmits } from 'vue';
+import { ref, watch, defineProps, defineEmits } from 'vue';
 import type { Session } from '../types';
 import { api, saveStoredSession } from '../services/api';
+import { isOidcConfigured, isLegacyLoginAllowed, startOidcLogin } from '../services/oidc';
 import { parseJwt, buildUserFromClaims } from '../utils/jwt';
+import { logger } from '../utils/logger';
+
+const props = defineProps<{
+  initialError?: string;
+}>();
 
 const emit = defineEmits<{
   (e: 'login-success', session: Session): void;
 }>();
 
+const oidcEnabled = isOidcConfigured();
+const legacyAllowed = isLegacyLoginAllowed();
+const showLegacyForm = ref(false);
+
 const email = ref('');
 const password = ref('');
 const isLoading = ref(false);
-const errorMessage = ref('');
+const authFlow = ref<'oidc' | 'legacy'>('oidc');
+const errorMessage = ref(props.initialError || '');
+
+watch(
+  () => props.initialError,
+  (val) => {
+    if (val) {
+      errorMessage.value = val;
+    }
+  }
+);
+
+const handleOidcLogin = async () => {
+  isLoading.value = true;
+  authFlow.value = 'oidc';
+  errorMessage.value = '';
+  try {
+    await startOidcLogin();
+  } catch (err: unknown) {
+    errorMessage.value = err instanceof Error
+      ? err.message
+      : 'No se pudo iniciar la redirección a Authentik.';
+    isLoading.value = false;
+  }
+};
 
 const handleLogin = async () => {
   isLoading.value = true;
+  authFlow.value = 'legacy';
   errorMessage.value = '';
 
   try {
@@ -115,6 +183,7 @@ const handleLogin = async () => {
     const session: Session = {
       token,
       refreshToken: response.refreshToken,
+      authProvider: 'legacy',
       user: buildUserFromClaims(claims)
     };
 
@@ -122,7 +191,7 @@ const handleLogin = async () => {
     saveStoredSession(session);
     emit('login-success', session);
   } catch (err: unknown) {
-    console.error('Error logging in:', err);
+    logger.error('legacy_login_failed', 'Error logging in with legacy credentials', err);
     errorMessage.value = (err as Error).message || 'El usuario o la contraseña son incorrectos.';
   } finally {
     isLoading.value = false;

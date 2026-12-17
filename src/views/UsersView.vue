@@ -4,16 +4,39 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-4 border-black pb-4">
       <div>
         <h2 class="text-3xl font-black text-golden-title tracking-wide uppercase">
-          Gestión de Usuarios
+          Directorio de Personal
         </h2>
-        <p class="text-cream/80 font-bold">Consulta, agrega o modifica el personal autorizado en Ayurami.</p>
+        <p class="text-cream/80 font-bold">
+          Consulta los usuarios sincronizados en Ayurami y gestiona contraseñas, roles y MFA en Authentik.
+        </p>
       </div>
-      <button
-        @click="showForm = true"
-        class="retro-btn-yellow flex items-center justify-center gap-2"
-      >
-        <span class="text-2xl font-black">+</span> Agregar Usuario
-      </button>
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          class="retro-btn-emerald py-2.5 px-4 text-sm font-black uppercase border-2 shadow-retro-sm cursor-pointer"
+          :disabled="isLoading"
+          @click="fetchUsers"
+        >
+          Actualizar
+        </button>
+        <a
+          :href="authentikAdminUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="retro-btn-yellow flex items-center justify-center gap-2"
+        >
+          <span>🔐</span>
+          <span>Gestionar en Authentik</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Authentik Central IAM Notice -->
+    <div class="retro-panel-cream border-4 border-black flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="text-black/85 font-bold text-sm leading-relaxed">
+        <span class="font-black text-crimson uppercase mr-1">Gestión centralizada:</span>
+        La creación de cuentas, invitaciones, recuperación de contraseñas, roles (<code class="font-black">ayurami-admin</code> / <code class="font-black">ayurami-salesperson</code>) y MFA se administran desde la consola de Authentik. Los cambios se sincronizan automáticamente al iniciar sesión.
+      </div>
     </div>
 
     <!-- Filters and Search -->
@@ -25,7 +48,7 @@
             id="search-user"
             v-model="searchQuery"
             type="text"
-            placeholder="Filtrar por nombre o usuario..."
+            placeholder="Filtrar por nombre, usuario o correo..."
             class="retro-input !bg-cream/90"
           />
         </div>
@@ -42,6 +65,18 @@
           </select>
         </div>
       </div>
+    </div>
+
+    <!-- Error State -->
+    <div v-if="errorMessage && !isLoading" class="bg-crimson text-cream border-4 border-black rounded-xl p-4 font-bold flex items-center justify-between gap-3 shadow-retro-sm">
+      <span>⚠️ {{ errorMessage }}</span>
+      <button
+        type="button"
+        class="retro-btn-yellow py-1.5 px-3 text-xs font-black uppercase border-2"
+        @click="fetchUsers"
+      >
+        Reintentar
+      </button>
     </div>
 
     <!-- Users Grid -->
@@ -66,11 +101,14 @@
               <p class="text-black/70 font-semibold text-sm truncate">
                 @{{ user.username }}
               </p>
+              <p v-if="user.email" class="text-black/60 font-medium text-xs truncate">
+                {{ user.email }}
+              </p>
             </div>
           </div>
 
           <!-- Badges -->
-          <div class="flex gap-2 mb-4">
+          <div class="flex flex-wrap gap-2">
             <!-- Role badge -->
             <span
               class="border-2 border-black rounded-lg px-2.5 py-0.5 text-xs font-black uppercase"
@@ -89,22 +127,14 @@
               <span class="w-1.5 h-1.5 rounded-full inline-block" :class="user.status === 'Activo' ? 'bg-cream' : 'bg-black'"></span>
               {{ user.status }}
             </span>
+            <!-- Authentik OIDC linkage badge -->
+            <span
+              class="border-2 border-black rounded-lg px-2.5 py-0.5 text-xs font-black uppercase"
+              :class="user.externalSub ? 'bg-golden-title text-crimson' : 'bg-black/15 text-black/70'"
+            >
+              {{ user.externalSub ? 'Authentik OIDC' : 'Pendiente OIDC' }}
+            </span>
           </div>
-        </div>
-
-        <div class="pt-4 border-t-2 border-black/10 flex gap-2">
-          <button
-            @click="editUser(user)"
-            class="retro-btn-emerald py-2 px-3 text-sm font-black border-2 shadow-retro-sm hover:bg-emerald/95 flex-grow"
-          >
-            Editar
-          </button>
-          <button
-            @click="deleteUser(user.id)"
-            class="retro-btn-crimson py-2 px-3 text-sm font-black border-2 shadow-retro-sm hover:bg-red-800 flex-grow"
-          >
-            Eliminar
-          </button>
         </div>
       </div>
     </div>
@@ -119,114 +149,10 @@
     </div>
 
     <!-- Empty State -->
-    <div v-if="!isLoading && filteredUsers.length === 0" class="retro-panel-yellow text-center py-12">
+    <div v-if="!isLoading && !errorMessage && filteredUsers.length === 0" class="retro-panel-yellow text-center py-12">
       <p class="text-2xl font-black text-crimson uppercase mb-2">No se encontraron usuarios</p>
       <p class="font-bold text-crimson/80">Intenta cambiando los términos de búsqueda o filtros de rol.</p>
     </div>
-
-    <!-- Slide Over Form (Add/Edit User) -->
-    <transition name="slide">
-      <div v-if="showForm" class="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs select-none">
-        <!-- Close overlay trigger -->
-        <div class="flex-grow" @click="closeForm"></div>
-        
-        <!-- Form Drawer -->
-        <div class="w-full max-w-md bg-emerald border-l-6 border-golden-title p-6 flex flex-col justify-between overflow-y-auto retro-scrollbar shadow-retro-lg">
-          <div>
-            <div class="flex justify-between items-center border-b-4 border-black pb-4 mb-6">
-              <h3 class="text-2xl font-black text-golden-title uppercase tracking-wide">
-                {{ isEditing ? 'Editar Usuario' : 'Nuevo Usuario' }}
-              </h3>
-              <button 
-                @click="closeForm"
-                class="retro-btn-crimson py-1 px-3 border-2 text-xs font-black uppercase shadow-retro-sm"
-              >
-                Cerrar
-              </button>
-            </div>
-
-            <!-- Validation Error Alert -->
-            <div v-if="formError" class="bg-crimson text-cream border-4 border-black rounded-xl p-3 mb-5 font-bold text-sm shadow-retro-sm">
-              ⚠️ {{ formError }}
-            </div>
-
-            <form class="space-y-4" @submit.prevent>
-              <div>
-                <label for="u-name" class="block text-golden-title font-extrabold text-sm mb-1">Nombre Completo</label>
-                <input
-                  id="u-name"
-                  v-model="formModel.name"
-                  type="text"
-                  placeholder="ej. Daniel Medina"
-                  class="retro-input"
-                  required
-                />
-              </div>
-
-              <div>
-                <label for="u-username" class="block text-golden-title font-extrabold text-sm mb-1">Nombre de Usuario</label>
-                <input
-                  id="u-username"
-                  v-model="formModel.username"
-                  type="text"
-                  placeholder="ej. dmedina"
-                  class="retro-input"
-                  required
-                />
-              </div>
-
-              <div>
-                <label for="u-password" class="block text-golden-title font-extrabold text-sm mb-1">
-                  Contraseña {{ isEditing ? '(dejar en blanco para no cambiar)' : '' }}
-                </label>
-                <input
-                  id="u-password"
-                  v-model="formModel.password"
-                  type="password"
-                  placeholder="••••••••"
-                  class="retro-input"
-                  :required="!isEditing"
-                />
-              </div>
-
-              <div class="grid grid-cols-2 gap-4">
-                <div>
-                  <label for="u-role" class="block text-golden-title font-extrabold text-sm mb-1">Rol</label>
-                  <select
-                    id="u-role"
-                    v-model="formModel.role"
-                    class="retro-input"
-                  >
-                    <option value="Administrador">Administrador</option>
-                    <option value="Vendedor">Vendedor</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="u-status" class="block text-golden-title font-extrabold text-sm mb-1">Estado</label>
-                  <select
-                    id="u-status"
-                    v-model="formModel.status"
-                    class="retro-input"
-                  >
-                    <option value="Activo">Activo</option>
-                    <option value="Inactivo">Inactivo</option>
-                  </select>
-                </div>
-              </div>
-            </form>
-          </div>
-
-          <div class="mt-8 pt-4 border-t-4 border-black">
-            <button
-              @click="saveUser"
-              class="retro-btn-yellow w-full text-lg uppercase tracking-wider py-3"
-            >
-              Guardar Cambios
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
   </div>
 </template>
 
@@ -234,44 +160,48 @@
 import { ref, computed, onMounted } from 'vue';
 import type { User } from '../types';
 import { api } from '../services/api';
+import { getAuthentikAdminUrl } from '../services/oidc';
+import { logger } from '../utils/logger';
 
+interface ApiUserDTO {
+  id: number;
+  fullName: string;
+  username: string;
+  email?: string | null;
+  externalSub?: string | null;
+  role: string;
+  isActive: boolean;
+}
+
+const authentikAdminUrl = getAuthentikAdminUrl();
 const users = ref<User[]>([]);
 const isLoading = ref(true);
+const errorMessage = ref('');
 
 // Controls
 const searchQuery = ref('');
 const selectedRole = ref('Todos');
-const showForm = ref(false);
-const isEditing = ref(false);
-const formError = ref('');
-
-// Form state
-const initialFormState = (): User => ({
-  id: '',
-  name: '',
-  email: '',
-  username: '',
-  role: 'Vendedor',
-  status: 'Activo',
-  password: ''
-});
-const formModel = ref<User>(initialFormState());
 
 const fetchUsers = async () => {
   isLoading.value = true;
+  errorMessage.value = '';
   try {
-    const rawUsers = await api.get<Record<string, unknown>[] >('/api/v1/users');
-    users.value = rawUsers.map(u => ({
+    const rawUsers = await api.get<ApiUserDTO[]>('/api/v1/users');
+    users.value = rawUsers.map((u) => ({
       id: String(u.id),
-      name: u.fullName as string,
-      email: (u.username as string) + '@ayurami.com',
-      username: u.username as string,
+      name: u.fullName,
+      email: u.email || '',
+      username: u.username,
+      externalSub: u.externalSub || undefined,
       role: u.role === 'ayurami-admin' ? 'Administrador' : 'Vendedor',
       status: u.isActive ? 'Activo' : 'Inactivo',
-      avatar: 'https://api.dicebear.com/7.x/pixel-art/svg?seed=' + String(u.username)
+      avatar: 'https://api.dicebear.com/7.x/pixel-art/svg?seed=' + encodeURIComponent(u.username)
     }));
   } catch (err: unknown) {
-    console.error('Error fetching users:', err);
+    logger.error('users_directory_fetch_failed', 'Error fetching users directory', err);
+    errorMessage.value = err instanceof Error
+      ? err.message
+      : 'No se pudo cargar el directorio de usuarios.';
   } finally {
     isLoading.value = false;
   }
@@ -281,95 +211,16 @@ onMounted(() => {
   fetchUsers();
 });
 
-// Filtered Computed Lists
 const filteredUsers = computed(() => {
-  return users.value.filter(u => {
-    const matchesSearch = u.name.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-                          u.username.toLowerCase().includes(searchQuery.value.toLowerCase());
+  const query = searchQuery.value.trim().toLowerCase();
+  return users.value.filter((u) => {
+    const matchesSearch =
+      !query ||
+      u.name.toLowerCase().includes(query) ||
+      (u.username || '').toLowerCase().includes(query) ||
+      (u.email || '').toLowerCase().includes(query);
     const matchesRole = selectedRole.value === 'Todos' || u.role === selectedRole.value;
     return matchesSearch && matchesRole;
   });
 });
-
-// Operations
-const closeForm = () => {
-  showForm.value = false;
-  isEditing.value = false;
-  formError.value = '';
-  formModel.value = initialFormState();
-};
-
-const editUser = (user: User) => {
-  isEditing.value = true;
-  formModel.value = { ...user, password: '' };
-  showForm.value = true;
-};
-
-const deleteUser = async (id: string) => {
-  // Check if trying to delete default admin
-  const userToDelete = users.value.find(u => u.id === id);
-  if (userToDelete && userToDelete.username === 'admin') {
-    alert('No se puede eliminar el administrador principal del sistema.');
-    return;
-  }
-
-  if (confirm('¿Estás seguro de que deseas eliminar este usuario?')) {
-    try {
-      await api.delete(`/api/v1/users/${id}`);
-      await fetchUsers();
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Error desconocido';
-      alert('Error al eliminar usuario: ' + message);
-    }
-  }
-};
-
-const saveUser = async () => {
-  const model = formModel.value;
-  if (!model.name.trim()) {
-    formError.value = 'El nombre es obligatorio.';
-    return;
-  }
-  if (!model.username || !model.username.trim()) {
-    formError.value = 'El nombre de usuario es obligatorio.';
-    return;
-  }
-  if (!isEditing.value && !model.password) {
-    formError.value = 'La contraseña es obligatoria para nuevos usuarios.';
-    return;
-  }
-
-  try {
-    const payload = {
-      fullName: model.name,
-      username: model.username,
-      role: model.role === 'Administrador' ? 'ayurami-admin' : 'ayurami-salesperson',
-      isActive: model.status === 'Activo',
-      password: model.password || ''
-    };
-
-    if (isEditing.value) {
-      await api.put(`/api/v1/users/${model.id}`, payload);
-    } else {
-      await api.post('/api/v1/users', payload);
-    }
-    await fetchUsers();
-    closeForm();
-  } catch (err: unknown) {
-    formError.value = err instanceof Error ? err.message : 'Error al guardar el usuario.';
-  }
-};
 </script>
-
-<style scoped>
-.slide-enter-active,
-.slide-leave-active {
-  transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.slide-enter-from,
-.slide-leave-to {
-  opacity: 0;
-  transform: translateX(100%);
-}
-</style>

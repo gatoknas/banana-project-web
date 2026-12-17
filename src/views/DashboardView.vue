@@ -131,6 +131,20 @@
             </span>
           </button>
         </nav>
+
+        <!-- Account & Security Shortcut (Authentik Self-Service) -->
+        <div class="mt-auto p-4 border-t-4 border-black bg-black/20">
+          <a
+            :href="authentikUserSettingsUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="retro-btn-yellow w-full py-2.5 px-3 text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 border-2 shadow-retro-sm"
+            @click="closeMenu"
+          >
+            <span>🔐</span>
+            <span>Mi Cuenta / Seguridad</span>
+          </a>
+        </div>
       </aside>
     </transition>
 
@@ -291,7 +305,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { Session, DashboardStats } from '../types';
 import ProductsView from './ProductsView.vue';
 import UsersView from './UsersView.vue';
@@ -310,8 +324,9 @@ import PurchasesVsSalesChart from '../components/dashboard/PurchasesVsSalesChart
 import InventoryAlertsChart from '../components/dashboard/InventoryAlertsChart.vue';
 
 import { dashboardService } from '../services/dashboardService';
+import { getAuthentikUserSettingsUrl } from '../services/oidc';
 
-defineProps<{
+const props = defineProps<{
   session: Session;
 }>();
 
@@ -321,17 +336,23 @@ const emit = defineEmits<{
 
 type TabId = 'home' | 'ventas' | 'compras' | 'products' | 'proveedores' | 'users';
 
+const authentikUserSettingsUrl = getAuthentikUserSettingsUrl();
 const activeTab = ref<TabId>('home');
 const isMenuOpen = ref<boolean>(false);
 
-const navItems: Array<{ id: TabId; label: string }> = [
-  { id: 'home', label: 'Panel' },
-  { id: 'ventas', label: 'Ventas' },
-  { id: 'compras', label: 'Compras' },
-  { id: 'products', label: 'Productos' },
-  { id: 'proveedores', label: 'Proveedores' },
-  { id: 'users', label: 'Usuarios' }
-];
+const navItems = computed<Array<{ id: TabId; label: string }>>(() => {
+  const items: Array<{ id: TabId; label: string }> = [
+    { id: 'home', label: 'Panel' },
+    { id: 'ventas', label: 'Ventas' },
+    { id: 'compras', label: 'Compras' },
+    { id: 'products', label: 'Productos' },
+    { id: 'proveedores', label: 'Proveedores' }
+  ];
+  if (props.session.user.role === 'Administrador' || props.session.user.role === 'ayurami-admin') {
+    items.push({ id: 'users', label: 'Usuarios' });
+  }
+  return items;
+});
 
 const toggleMenu = () => {
   isMenuOpen.value = !isMenuOpen.value;
